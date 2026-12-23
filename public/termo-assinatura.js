@@ -1,8 +1,14 @@
 // Pagina de assinatura de termo de ciencia. Configurada pelo <body>:
 //   data-termo-api="/api/<slug>"  data-termo-nome="Treinamento de ..."
+// Textos opcionais (padrao = termo de ciencia de treinamento):
+//   data-termo-sucesso, data-termo-ja-assinado, data-termo-consent-erro, data-termo-btn
 document.addEventListener('DOMContentLoaded', () => {
   const termoApi = document.body.dataset.termoApi;
   const termoNome = document.body.dataset.termoNome;
+  const txtSucesso = document.body.dataset.termoSucesso || `Sua participação no ${termoNome} foi registrada com sucesso.`;
+  const txtJaAssinado = document.body.dataset.termoJaAssinado || `Este CPF já assinou o Termo de Ciência do ${termoNome}. Confira o comprovante abaixo.`;
+  const txtConsentErro = document.body.dataset.termoConsentErro || 'Marque a caixa de declaração para confirmar sua participação e ciência.';
+  const txtBtnSign = document.body.dataset.termoBtn || 'Assinar Termo Digitalmente';
 
   const step1Card = document.getElementById('step1Card');
   const step2Card = document.getElementById('step2Card');
@@ -267,7 +273,7 @@ document.addEventListener('DOMContentLoaded', () => {
     e.preventDefault();
 
     if (!checkConsent.checked) {
-      step2Error.textContent = 'Marque a caixa de declaração para confirmar sua participação e ciência.';
+      step2Error.textContent = txtConsentErro;
       step2Error.hidden = false;
       return;
     }
@@ -319,7 +325,7 @@ document.addEventListener('DOMContentLoaded', () => {
       step2Error.hidden = false;
     } finally {
       btnSign.disabled = false;
-      btnSignText.textContent = 'Assinar Termo Digitalmente';
+      btnSignText.textContent = txtBtnSign;
       if (btnSignIcon) btnSignIcon.hidden = false;
       if (btnSignSpinner) btnSignSpinner.hidden = true;
     }
@@ -332,14 +338,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (alreadySigned) {
       successTitle.textContent = 'Termo Já Assinado!';
-      successSub.textContent = `Este CPF já assinou o Termo de Ciência do ${termoNome}. Confira o comprovante abaixo.`;
+      successSub.textContent = txtJaAssinado;
       if (successIconBadge) {
         successIconBadge.className = 'success-icon-badge already-signed-badge';
         successIconBadge.innerHTML = `<svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>`;
       }
     } else {
       successTitle.textContent = 'Termo Assinado com Sucesso!';
-      successSub.textContent = `Sua participação no ${termoNome} foi registrada com sucesso.`;
+      successSub.textContent = txtSucesso;
       if (successIconBadge) {
         successIconBadge.className = 'success-icon-badge';
         successIconBadge.innerHTML = `<svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`;

@@ -14,7 +14,7 @@ const {
   findIaColaboradorByCpf, assinarTermoIa, listIaColaboradores, getIaStats,
   toggleIaPermissao, bulkSetIaPermissoes,
   // treinamento passivo trabalhista
-  passivoTrabalhista, planejamentoFerias, EMPTY_TERMO_STATS,
+  passivoTrabalhista, planejamentoFerias, assembleiaFimAno, EMPTY_TERMO_STATS,
   // pesquisa nps do ti
   findNpsTiRespostaByCpf, insertNpsTiResposta, listNpsTiRespostas, getNpsTiFilterOptions, countNpsTiRespostas,
   // utilitários de filtros
@@ -1633,7 +1633,7 @@ app.get('/api/dashboard/summary', requireAuth, async (req, res) => {
       });
     }
 
-    const [firewall, contratos, tess, solides, treinamento_ia, passivo_trabalhista, planejamento_ferias, cultura, filterOptions, ideias, atualizacao_cadastral] = await Promise.all([
+    const [firewall, contratos, tess, solides, treinamento_ia, passivo_trabalhista, planejamento_ferias, assembleia_fim_ano, cultura, filterOptions, ideias, atualizacao_cadastral] = await Promise.all([
       getFirewallStats(),
       getContractStats(),
       getImersaoTessStats().catch(() => ({ total: 0, byRevenda: [], bySetor: [] })),
@@ -1641,6 +1641,7 @@ app.get('/api/dashboard/summary', requireAuth, async (req, res) => {
       getIaStats().catch(() => ({ total_base: 0, assinados: 0, pendentes: 0, unidades: [], setores: [], cargos: [] })),
       passivoTrabalhista.getStats().catch(() => ({ ...EMPTY_TERMO_STATS })),
       planejamentoFerias.getStats().catch(() => ({ ...EMPTY_TERMO_STATS })),
+      assembleiaFimAno.getStats().catch(() => ({ ...EMPTY_TERMO_STATS })),
       getPesquisaCulturaStats().catch(() => ({ total: 0 })),
       getColaboradoresFilterOptions().catch(() => ({ unidades: [], setores: [], cargos: [] })),
       getIdeiasMelhoriasStats().catch(() => ({ total: 0, nova: 0, em_analise: 0, aprovada: 0, implementada: 0, arquivada: 0 })),
@@ -1656,6 +1657,7 @@ app.get('/api/dashboard/summary', requireAuth, async (req, res) => {
       treinamento_ia,
       passivo_trabalhista,
       planejamento_ferias,
+      assembleia_fim_ano,
       cultura,
       ideias,
       atualizacao_cadastral,
@@ -2122,7 +2124,11 @@ app.get('/api/dashboard/export/treinamento-ia.csv', requireRole(['admin']), asyn
  * criado com createTermoComHabilitados (db.js). Somente CPFs habilitados no
  * painel conseguem assinar.
  */
-function registerTermoComHabilitados({ slug, aliases = [], termo, nome, naoHabilitadoMsg }) {
+function registerTermoComHabilitados({
+  slug, aliases = [], termo, nome, naoHabilitadoMsg,
+  aceiteMsg = 'É necessário declarar ciência dos pontos apresentados para assinar.',
+  csvNome = `treinamento-${slug}`,
+}) {
   app.get([`/${slug}`, ...aliases], (_req, res) => {
     res.sendFile(path.join(__dirname, 'public', `${slug}.html`));
   });
@@ -2191,7 +2197,7 @@ function registerTermoComHabilitados({ slug, aliases = [], termo, nome, naoHabil
       return res.status(400).json({ ok: false, error: 'CPF inválido.' });
     }
     if (!(req.body && req.body.aceitou_termos)) {
-      return res.status(400).json({ ok: false, error: 'É necessário declarar ciência dos pontos apresentados para assinar.' });
+      return res.status(400).json({ ok: false, error: aceiteMsg });
     }
 
     try {
@@ -2246,10 +2252,12 @@ function registerTermoComHabilitados({ slug, aliases = [], termo, nome, naoHabil
       res.json({ ok: true, rows: result.rows, total: result.total, page, pageSize, stats: result.stats });
     } catch (err) {
       console.error(`[dashboard/${slug}] erro:`, err);
-      res.status(500).json({ ok: false, error: `Erro ao listar colaboradores do treinamento de ${nome}.` });
+      res.status(500).json({ ok: false, error: `Erro ao listar colaboradores do termo ${nome}.` });
     }
   });
 
+  // Termo aberto a todos os ativos: sem rotas de permissao.
+  if (!termo.aberto) {
   app.post(`/api/dashboard/${slug}/toggle-permission`, requireRole(['admin']), async (req, res) => {
     const cpf = onlyDigits(req.body ? req.body.cpf : '');
     const permitido = Boolean(req.body && req.body.permitido);
@@ -2282,15 +2290,16 @@ function registerTermoComHabilitados({ slug, aliases = [], termo, nome, naoHabil
       res.status(500).json({ ok: false, error: 'Erro ao aplicar permissões em lote.' });
     }
   });
+  }
 
   app.get(`/api/dashboard/export/${slug}.csv`, requireRole(['admin']), async (req, res) => {
     try {
       const { rows } = await termo.list({ ...filtersFrom(req.query), limit: 50000, offset: 0 });
-      sendCsv(res, `treinamento-${slug}`, [
+      sendCsv(res, csvNome, [
         { label: 'Protocolo', get: (r) => r.assinado ? termo.protocolo(r.id) : '' },
         { label: 'CPF', get: (r) => formatCpf(r.cpf) },
         { label: 'Nome do Colaborador', get: (r) => r.nome_completo },
-        { label: 'Permissao', get: (r) => r.permitido ? 'Habilitado' : 'Nao Habilitado' },
+        ...(termo.aberto ? [] : [{ label: 'Permissao', get: (r) => r.permitido ? 'Habilitado' : 'Nao Habilitado' }]),
         { label: 'Status Assinatura', get: (r) => r.assinado ? 'Assinado' : 'Pendente' },
         { label: 'Data Assinatura', get: (r) => r.assinado_em ? formatDateTimeBr(r.assinado_em) : '' },
         { label: 'Cargo', get: (r) => r.cargo || '' },
@@ -2319,6 +2328,18 @@ registerTermoComHabilitados({
   termo: planejamentoFerias,
   nome: 'Planejamento de Férias',
   naoHabilitadoMsg: 'Este termo é destinado aos colaboradores convocados para o Treinamento de Planejamento de Férias e este CPF ainda não foi liberado. Se você participou do treinamento, procure o setor de RH / DP.',
+});
+
+// Proposta da assembleia: trabalho em 26 ou 27/12/2026 com compensacao em
+// 04/01/2027. Aberto a todos os colaboradores ativos (sem lista de habilitados).
+registerTermoComHabilitados({
+  slug: 'assembleia-fim-de-ano',
+  aliases: ['/assembleia', '/acordo-fim-de-ano'],
+  termo: assembleiaFimAno,
+  nome: 'Assembleia de Fim de Ano',
+  naoHabilitadoMsg: 'Este CPF não está habilitado para assinar esta proposta. Procure o setor de RH / DP.',
+  aceiteMsg: 'É necessário declarar que leu e concorda com a proposta para assinar.',
+  csvNome: 'assembleia-fim-de-ano-assinaturas',
 });
 
 /* ── Atualização Cadastral Dashboard APIs ── */

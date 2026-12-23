@@ -14,6 +14,7 @@ const state = {
   ia: { status: '', unidade: '', setor: '', cargo: '', search: '', page: 1, pageSize: 25, total: 0 },
   pt: { status: 'permitido', unidade: '', cargo: '', search: '', page: 1, pageSize: 25, total: 0 },
   pf: { status: 'permitido', unidade: '', cargo: '', search: '', page: 1, pageSize: 25, total: 0 },
+  af: { status: '', unidade: '', cargo: '', search: '', page: 1, pageSize: 25, total: 0 },
   nps: { unidade: '', cargo: '', setor: '', search: '', page: 1, pageSize: 25, total: 0 },
   cultura: { unidade: '', area: '', tempo: '', search: '', page: 1, pageSize: 25, total: 0, subTab: 'respostas' },
   culturaAdesao: { status: 'pendente', unidade: '', setor: '', cargo: '', search: '', page: 1, pageSize: 25, total: 0 },
@@ -91,6 +92,7 @@ const TITLES = {
   'treinamento-ia': ['Treinamento IA & Intranet', 'Colaboradores participantes e controle de assinatura do termo'],
   passivo: ['Passivo Trabalhista', 'Lideranças convocadas e controle de assinatura do termo de ciência'],
   ferias: ['Planejamento de Férias', 'Colaboradores convocados e controle de assinatura do termo de ciência'],
+  assembleia: ['Assembleia Fim de Ano', 'Trabalho em 26 ou 27/12/2026 com compensação em 04/01/2027 — quem leu e concordou'],
   'nps-ti': ['NPS do TI', 'Satisfação com o suporte, computadores, internet e celulares corporativos'],
   cultura: ['Pesquisa de Cultura', 'Respostas 100% anônimas sobre o dia a dia e clima na Revalle'],
   ideias: ['Ideias e Melhorias', 'Programa de ideias, melhorias e sugestões de projetos da Revalle'],
@@ -262,7 +264,7 @@ function updateNavBadges(data) {
     }
   }
   for (const cfg of Object.values(TERMO_TABS)) {
-    if (data[cfg.summaryKey]) setTermoNavBadge(cfg, data[cfg.summaryKey].pendentes || 0);
+    if (data[cfg.summaryKey]) setTermoNavBadge(cfg, data[cfg.summaryKey]);
   }
   if (data.atualizacao_cadastral) setCadastroNavBadge(data.atualizacao_cadastral.total || 0);
   if (data.pesquisa_nps_ti) setNpsNavBadge(data.pesquisa_nps_ti.total || 0);
@@ -1120,15 +1122,19 @@ function renderTreinamentoIa(rows, total) {
 const TERMO_TABS = {
   passivo: { prefix: 'pt', api: 'passivo-trabalhista', nome: 'Passivo Trabalhista', navBadge: '#navPassivoPending', summaryKey: 'passivo_trabalhista' },
   ferias: { prefix: 'pf', api: 'planejamento-ferias', nome: 'Planejamento de Férias', navBadge: '#navFeriasPending', summaryKey: 'planejamento_ferias' },
+  // Aberto a todos os ativos: sem coluna de permissao, selecao em lote nem lista de CPFs.
+  // O badge do menu mostra quantos ja assinaram (pendentes seria a base inteira).
+  assembleia: { prefix: 'af', api: 'assembleia-fim-de-ano', nome: 'Assembleia Fim de Ano', navBadge: '#navAssembleiaTotal', summaryKey: 'assembleia_fim_ano', aberto: true },
 };
 const termoSelected = Object.fromEntries(Object.keys(TERMO_TABS).map((v) => [v, new Set()]));
 const termoEl = (cfg, id) => $(`#${cfg.prefix}${id}`);
 
-function setTermoNavBadge(cfg, pendentes) {
+function setTermoNavBadge(cfg, stats) {
   const el = $(cfg.navBadge);
   if (!el) return;
-  el.textContent = pendentes;
-  el.hidden = pendentes <= 0;
+  const n = (cfg.aberto ? stats.assinados : stats.pendentes) || 0;
+  el.textContent = n;
+  el.hidden = n <= 0;
 }
 
 async function loadTermo(view) {
@@ -1151,7 +1157,7 @@ async function loadTermo(view) {
       termoEl(cfg, 'KpiAssinados').textContent = res.stats.assinados || 0;
       termoEl(cfg, 'KpiPendentes').textContent = res.stats.pendentes || 0;
       termoEl(cfg, 'KpiTaxa').textContent = `${res.stats.taxa_adesao || 0}%`;
-      setTermoNavBadge(cfg, res.stats.pendentes || 0);
+      setTermoNavBadge(cfg, res.stats);
       populateSelectOptions(termoEl(cfg, 'Unidade'), res.stats.unidades || [], st.unidade, 'Todas as unidades');
       populateSelectOptions(termoEl(cfg, 'Cargo'), res.stats.cargos || [], st.cargo, 'Todos os cargos');
     }
@@ -1167,6 +1173,7 @@ async function loadTermo(view) {
 
 function updateTermoBulkBar(view) {
   const cfg = TERMO_TABS[view];
+  if (cfg.aberto) return;
   const count = termoSelected[view].size;
   termoEl(cfg, 'BulkBar').style.display = count > 0 ? 'flex' : 'none';
   termoEl(cfg, 'SelectedCount').textContent = `${count} colaborador${count > 1 ? 'es' : ''} selecionado${count > 1 ? 's' : ''}`;
@@ -1178,11 +1185,11 @@ function renderTermo(view, rows) {
   const tbody = termoEl(cfg, 'Body');
   termoSelected[view].clear();
   updateTermoBulkBar(view);
-  termoEl(cfg, 'CheckAll').checked = false;
+  if (!cfg.aberto) termoEl(cfg, 'CheckAll').checked = false;
 
   if (!rows.length) {
     tbody.innerHTML = '';
-    const sub = st.status === 'permitido' && !st.search
+    const sub = !cfg.aberto && st.status === 'permitido' && !st.search
       ? 'Ninguém habilitado ainda. Clique em "Toda a base" para buscar e habilitar colaboradores, ou cole uma lista de CPFs acima.'
       : 'Tente ajustar a busca ou filtros.';
     emptyState(`#${cfg.prefix}Empty`, 'Nenhum colaborador encontrado', sub);
@@ -1201,13 +1208,13 @@ function renderTermo(view, rows) {
     }
     return `
     <tr data-cpf="${esc(r.cpf)}">
-      <td style="text-align: center;"><input type="checkbox" class="termo-row-check" data-cpf="${esc(r.cpf)}" /></td>
+      ${cfg.aberto ? '' : `<td style="text-align: center;"><input type="checkbox" class="termo-row-check" data-cpf="${esc(r.cpf)}" /></td>
       <td style="text-align: center;">
         <label class="toggle-switch" title="${r.permitido ? 'Habilitado para assinar' : 'Desabilitado'}">
           <input type="checkbox" class="termo-perm-toggle" data-cpf="${esc(r.cpf)}" ${r.permitido ? 'checked' : ''} />
           <span class="toggle-slider"></span>
         </label>
-      </td>
+      </td>`}
       <td>${statusHtml}</td>
       <td><strong>${esc(r.nome_completo)}</strong></td>
       <td><span class="mono">${esc(fmtCpf(r.cpf))}</span></td>
@@ -1314,6 +1321,7 @@ function bindTermoTab(view) {
   termoEl(cfg, 'Unidade').onchange = (e) => { st.unidade = e.target.value; reload(); };
   termoEl(cfg, 'Cargo').onchange = (e) => { st.cargo = e.target.value; reload(); };
   termoEl(cfg, 'Search').oninput = debounce((e) => { st.search = e.target.value.trim(); reload(); });
+  if (cfg.aberto) return;
 
   termoEl(cfg, 'CheckAll').onchange = (e) => {
     $$('.termo-row-check', termoEl(cfg, 'Body')).forEach((cb) => {

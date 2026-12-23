@@ -239,6 +239,24 @@ async function initDb() {
 
     console.log('[db] tabelas de treinamento Planejamento de Ferias prontas');
 
+    // ── assembleia_fim_ano (li e concordo; aberto a todos os ativos) ───────
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS assembleia_fim_ano_assinaturas (
+        id             SERIAL PRIMARY KEY,
+        cpf            VARCHAR(11) UNIQUE NOT NULL,
+        nome_completo  VARCHAR(200) NOT NULL,
+        cargo          VARCHAR(150) NOT NULL DEFAULT '',
+        setor          VARCHAR(100) NOT NULL DEFAULT '',
+        unidade        VARCHAR(100) NOT NULL DEFAULT '',
+        assinado_em    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        ip             VARCHAR(45) DEFAULT NULL,
+        created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    await client.query(`CREATE INDEX IF NOT EXISTS idx_assembleia_fim_ano_data ON assembleia_fim_ano_assinaturas (assinado_em DESC)`);
+
+    console.log('[db] tabela da assembleia de fim de ano pronta');
+
     // ── pesquisa_nps_ti (identificada; 1 resposta por CPF) ─────────────────
     // Colunas fixas so para filtros/cortes; o restante fica em `respostas`,
     // no formato de public/pesquisa-nps-ti-perguntas.js.
@@ -1623,9 +1641,12 @@ async function getIaStats() {
 
 const EMPTY_TERMO_STATS = { total_base: 0, total_permitidos: 0, assinados: 0, pendentes: 0, taxa_adesao: 0, unidades: [], setores: [], cargos: [] };
 
-function createTermoComHabilitados({ assinaturasTable, permissoesTable, protocoloPrefix }) {
+// Sem permissoesTable o termo fica aberto: todo colaborador ativo da base
+// conta como habilitado e nao ha lista para liberar no painel.
+function createTermoComHabilitados({ assinaturasTable, permissoesTable = null, protocoloPrefix }) {
   const protocolo = (id) => `#${protocoloPrefix}-${String(id).padStart(5, '0')}`;
   const cleanCpf = (cpf) => String(cpf || '').replace(/\D+/g, '');
+  const aberto = !permissoesTable;
 
   async function findByCpf(cpf) {
     const digits = cleanCpf(cpf);
@@ -1636,7 +1657,9 @@ function createTermoComHabilitados({ assinaturasTable, permissoesTable, protocol
 
     const [sigRes, permRes] = await Promise.all([
       pool.query(`SELECT id, assinado_em FROM ${assinaturasTable} WHERE cpf = $1 LIMIT 1`, [digits]),
-      pool.query(`SELECT permitido FROM ${permissoesTable} WHERE cpf = $1 LIMIT 1`, [digits]),
+      aberto
+        ? Promise.resolve({ rows: [{ permitido: true }] })
+        : pool.query(`SELECT permitido FROM ${permissoesTable} WHERE cpf = $1 LIMIT 1`, [digits]),
     ]);
     const sig = sigRes.rows[0] || null;
     const perm = permRes.rows[0];
@@ -1653,6 +1676,7 @@ function createTermoComHabilitados({ assinaturasTable, permissoesTable, protocol
   }
 
   async function togglePermissao(cpf, permitido) {
+    if (aberto) throw new Error('Termo aberto a todos os ativos: nao ha permissoes.');
     const digits = cleanCpf(cpf);
     if (!digits) return null;
     const { rows } = await pool.query(
@@ -1668,6 +1692,7 @@ function createTermoComHabilitados({ assinaturasTable, permissoesTable, protocol
   // Retorna tambem os CPFs que nao existem na base de colaboradores, para o
   // painel avisar quando uma lista colada tem alguem fora do cadastro.
   async function bulkSetPermissoes(cpfs, permitido) {
+    if (aberto) throw new Error('Termo aberto a todos os ativos: nao ha permissoes.');
     if (!Array.isArray(cpfs) || !cpfs.length) return { count: 0, nao_encontrados: [] };
     const cleanCpfs = [...new Set(cpfs.map(cleanCpf).filter((c) => c.length === 11))];
     if (!cleanCpfs.length) return { count: 0, nao_encontrados: [] };
@@ -1713,7 +1738,7 @@ function createTermoComHabilitados({ assinaturasTable, permissoesTable, protocol
     try {
       const [colabRes, permRes, sigRes] = await Promise.all([
         pool.query(`SELECT * FROM ${schema.table}`),
-        pool.query(`SELECT cpf, permitido FROM ${permissoesTable}`),
+        aberto ? Promise.resolve({ rows: [] }) : pool.query(`SELECT cpf, permitido FROM ${permissoesTable}`),
         pool.query(`SELECT id, cpf, nome_completo, cargo, setor, unidade, assinado_em, ip FROM ${assinaturasTable}`),
       ]);
 
@@ -1731,7 +1756,7 @@ function createTermoComHabilitados({ assinaturasTable, permissoesTable, protocol
           setor: m.setor || '',
           unidade: m.unidade || '',
           inativo: m.inativo,
-          permitido: permMap.get(m.cpf) || false,
+          permitido: aberto ? !m.inativo : (permMap.get(m.cpf) || false),
           assinado: Boolean(sig),
           assinado_em: sig ? sig.assinado_em : null,
           ip: sig ? sig.ip : null,
@@ -1794,7 +1819,7 @@ function createTermoComHabilitados({ assinaturasTable, permissoesTable, protocol
     return res.stats;
   }
 
-  return { protocolo, findByCpf, togglePermissao, bulkSetPermissoes, assinar, list, getStats };
+  return { protocolo, aberto, findByCpf, togglePermissao, bulkSetPermissoes, assinar, list, getStats };
 }
 
 const passivoTrabalhista = createTermoComHabilitados({
@@ -1807,6 +1832,11 @@ const planejamentoFerias = createTermoComHabilitados({
   assinaturasTable: 'planejamento_ferias_assinaturas',
   permissoesTable: 'planejamento_ferias_permissoes',
   protocoloPrefix: 'PFE',
+});
+
+const assembleiaFimAno = createTermoComHabilitados({
+  assinaturasTable: 'assembleia_fim_ano_assinaturas',
+  protocoloPrefix: 'AFA',
 });
 
 /* ──────────────────────────────────────────────────────────────────────────
@@ -2814,7 +2844,7 @@ module.exports = {
   findIaColaboradorByCpf, assinarTermoIa, listIaColaboradores, getIaStats,
   toggleIaPermissao, bulkSetIaPermissoes,
   // termos com lista de habilitados (passivo trabalhista, planejamento de ferias)
-  passivoTrabalhista, planejamentoFerias, EMPTY_TERMO_STATS,
+  passivoTrabalhista, planejamentoFerias, assembleiaFimAno, EMPTY_TERMO_STATS,
   // pesquisa nps do ti
   findNpsTiRespostaByCpf, insertNpsTiResposta, listNpsTiRespostas, getNpsTiFilterOptions, countNpsTiRespostas,
   // utilitários de filtros

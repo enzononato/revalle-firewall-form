@@ -73,6 +73,11 @@
           <span>Planejamento de Férias</span>
           <em class="nav-badge amber" id="navFeriasPending" hidden>0</em>
         </button>
+        <button class="nav-item" data-view="assembleia" data-roles="admin">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="m9 15 2 2 4-4"/></svg>
+          <span>Assembleia Fim de Ano</span>
+          <em class="nav-badge blue" id="navAssembleiaTotal" hidden>0</em>
+        </button>
         <button class="nav-item" data-view="nps-ti" data-roles="admin">
           <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>
           <span>NPS do TI</span>
@@ -635,6 +640,71 @@
           <div class="table-empty" id="pfEmpty" hidden>Nenhum colaborador encontrado</div>
         </div>
         <div class="pager" id="pfPager"></div>
+      </section>
+
+      <!-- ─── VIEW: Assembleia Fim de Ano (aberto a todos os ativos) ─── -->
+      <section class="view" id="view-assembleia" hidden>
+        <div class="kpi-grid">
+          <article class="card kpi-card">
+            <div class="kpi-head"><span class="kpi-label">Colaboradores Ativos</span><div class="kpi-icon blue"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg></div></div>
+            <div class="kpi-value" id="afKpiPermitidos">0</div>
+            <div class="kpi-sub">Podem assinar a proposta</div>
+          </article>
+          <article class="card kpi-card">
+            <div class="kpi-head"><span class="kpi-label">Li e Concordo</span><div class="kpi-icon green"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="20 6 9 17 4 12"/></svg></div></div>
+            <div class="kpi-value" id="afKpiAssinados">0</div>
+            <div class="kpi-sub">Assinaturas registradas</div>
+          </article>
+          <article class="card kpi-card">
+            <div class="kpi-head"><span class="kpi-label">Pendentes</span><div class="kpi-icon amber"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg></div></div>
+            <div class="kpi-value" id="afKpiPendentes">0</div>
+            <div class="kpi-sub">Ativos que ainda não assinaram</div>
+          </article>
+          <article class="card kpi-card">
+            <div class="kpi-head"><span class="kpi-label">Taxa de Adesão</span><div class="kpi-icon violet"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 20V10"/><path d="M12 20V4"/><path d="M6 20v-6"/></svg></div></div>
+            <div class="kpi-value" id="afKpiTaxa">0%</div>
+            <div class="kpi-sub">Dos colaboradores ativos</div>
+          </article>
+        </div>
+
+        <div class="toolbar">
+          <div class="seg-group" id="afStatus">
+            <button type="button" class="seg active" data-val="">Todos</button>
+            <button type="button" class="seg" data-val="assinado">Assinados</button>
+            <button type="button" class="seg" data-val="pendente">Pendentes</button>
+          </div>
+          <select id="afUnidade" class="filter-select" style="height: 38px; border-radius: 8px; border: 1px solid #cbd5e1; padding: 0 12px; font-size: 13px;">
+            <option value="">Todas as unidades</option>
+          </select>
+          <select id="afCargo" class="filter-select" style="height: 38px; border-radius: 8px; border: 1px solid #cbd5e1; padding: 0 12px; font-size: 13px;">
+            <option value="">Todos os cargos</option>
+          </select>
+          <div class="toolbar-spacer"></div>
+          <div class="search">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input type="text" id="afSearch" placeholder="Buscar por colaborador, CPF ou cargo…" />
+          </div>
+          <a class="btn-export" id="afExport" href="/api/dashboard/export/assembleia-fim-de-ano.csv">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            Exportar CSV
+          </a>
+        </div>
+
+        <div class="table-wrap card">
+          <table class="data-table" id="afTable">
+            <thead><tr>
+              <th>Status</th>
+              <th>Nome do Colaborador</th>
+              <th>CPF</th>
+              <th>Cargo / Setor</th>
+              <th>Unidade</th>
+              <th>Data da Assinatura</th>
+            </tr></thead>
+            <tbody id="afBody"></tbody>
+          </table>
+          <div class="table-empty" id="afEmpty" hidden>Nenhum colaborador encontrado</div>
+        </div>
+        <div class="pager" id="afPager"></div>
       </section>
 
       <!-- ─── VIEW: Atualização Cadastral ─── -->
