@@ -392,6 +392,34 @@ async function initDb() {
     await client.query(`CREATE INDEX IF NOT EXISTS idx_atualizacao_cadastral_updated_at ON atualizacao_cadastral (updated_at DESC)`);
 
     console.log('[db] tabela atualizacao_cadastral pronta');
+
+    // ── base de colaboradores sincronizada do Solides (ver solides.js) ───────
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS colaboradores_solides (
+        cpf           VARCHAR(11) PRIMARY KEY,
+        solides_id    TEXT,
+        nome_completo TEXT,
+        cargo         TEXT,
+        setor         TEXT,
+        unidade       TEXT,
+        status        TEXT,
+        data_demissao DATE,
+        atualizado_em TIMESTAMPTZ
+      )
+    `);
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS solides_sync_status (
+        id               INT PRIMARY KEY DEFAULT 1,
+        ultima_tentativa TIMESTAMPTZ,
+        ultimo_sucesso   TIMESTAMPTZ,
+        total_lido       INT,
+        ativos           INT,
+        desativados      INT,
+        erro             TEXT
+      )
+    `);
+    await client.query(`INSERT INTO solides_sync_status (id) VALUES (1) ON CONFLICT (id) DO NOTHING`);
+    console.log('[db] tabelas colaboradores_solides e solides_sync_status prontas');
   } finally {
     client.release();
   }
@@ -846,15 +874,48 @@ async function getImersaoTessStats() {
 let cachedColabTable = null;
 let cachedColabSchema = null;
 
+function resetColaboradoresCache() {
+  cachedColabTable = null;
+  cachedColabSchema = null;
+}
+
+// Fonte nova: colaboradores_solides, se COLABORADORES_FONTE != 'legado' e ja houve sincronizacao com linhas.
+async function solidesDisponivel() {
+  if (String(process.env.COLABORADORES_FONTE || 'solides').toLowerCase() === 'legado') return false;
+  try {
+    const { rows } = await pool.query(`
+      SELECT (SELECT ultimo_sucesso FROM solides_sync_status WHERE id = 1) IS NOT NULL AS sincronizou,
+             EXISTS (SELECT 1 FROM colaboradores_solides) AS tem_linhas
+    `);
+    return Boolean(rows[0] && rows[0].sincronizou && rows[0].tem_linhas);
+  } catch (err) {
+    console.warn('[db] nao foi possivel consultar a base do Solides:', err.message);
+    return false;
+  }
+}
+
+async function getColaboradoresFonte() {
+  const t = await getColaboradoresTableName();
+  return t === '"colaboradores_solides"' ? 'solides' : 'legado';
+}
+
 async function getColaboradoresTableName() {
   if (cachedColabTable) return cachedColabTable;
+  if (await solidesDisponivel()) {
+    cachedColabTable = '"colaboradores_solides"';
+    return cachedColabTable;
+  }
+  if (String(process.env.COLABORADORES_FONTE || 'solides').toLowerCase() !== 'legado') {
+    console.warn('[db] base do Solides ainda sem sincronizacao: usando a tabela legada de colaboradores');
+  }
   try {
     const { rows } = await pool.query(`
       SELECT table_name
       FROM information_schema.tables
       WHERE table_schema = 'public'
     `);
-    const matches = rows.map((r) => r.table_name);
+    // a tabela sincronizada do Solides nunca e a "legada"
+    const matches = rows.map((r) => r.table_name).filter((n) => n !== 'colaboradores_solides' && n !== 'solides_sync_status');
     console.log('[db] tabelas publicas encontradas no banco:', matches);
 
     const exactMatch = matches.find((m) =>
@@ -2862,6 +2923,7 @@ module.exports = {
   // ideias e melhorias
   insertIdeiaMelhoria, getIdeiaMelhoriaById, updateIdeiaMelhoriaStatus, listIdeiasMelhorias, getIdeiasMelhoriasStats,
   findColaboradorBaseByCpf,
+  resetColaboradoresCache, getColaboradoresFonte, getColaboradoresTableName,
   // atualizacao cadastral
   findAtualizacaoCadastralByCpf, upsertAtualizacaoCadastral, listAtualizacaoCadastral,
   getAtualizacaoCadastralStats, EMPTY_CADASTRO_STATS,

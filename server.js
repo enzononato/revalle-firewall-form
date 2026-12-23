@@ -2755,12 +2755,15 @@ app.get('/api/dashboard/export/ideias-melhorias.csv', requireRole(['admin', 'mkt
   }
 });
 
+const solidesSync = require('./solides-rotas').registerSolidesSync(app, { requireRole, db: require('./db') });
+
 app.use((_req, res) => res.status(404).json({ ok: false, errors: ['Rota nao encontrada.'] }));
 
 (async () => {
   try {
     await initDb();
     await ensureDefaultAdminUser(DASHBOARD_PASSWORD);
+    solidesSync.start();
     app.listen(PORT, '0.0.0.0', () => console.log(`[server] rodando em 0.0.0.0:${PORT}`));
   } catch (err) {
     console.error('[server] falha ao iniciar:', err);
