@@ -27,7 +27,7 @@ npm start                 # produção (lê env do ambiente, não do .env)
 ```
 
 - O servidor **sai com erro** se `DATABASE_URL` não estiver definida ou se o Postgres não responder no boot.
-- **Não há testes automatizados nem lint.** Verificação mínima: `node --check server.js db.js mailer.js security.js` e testar as rotas manualmente (curl ou navegador). `GET /api/health` → `{ ok: true }`.
+- **Testes:** `npm test` (`node --test test/`, sem rede; os de banco criam e apagam o database `forms_solides_teste` em `postgresql://postgres:postgres@localhost:5433/`, ou em `TEST_PG_ADMIN_URL`). Não há lint. Verificação mínima: `node --check server.js db.js mailer.js security.js solides.js` e testar as rotas manualmente (curl ou navegador). `GET /api/health` → `{ ok: true }`.
 - Dashboard: `/dashboard/login`. No primeiro boot com banco vazio é criado o usuário `admin@revalle.com.br` com a senha = `DASHBOARD_PASSWORD`.
 
 ### Rodando na nuvem (Claude Code web / celular)
@@ -49,7 +49,7 @@ APP_URL=http://localhost:3000
 # deixe SMTP_PASS vazio → e-mails são só logados no console, não enviados
 ```
 
-Os formulários que validam CPF (Sólides, Treinamento IA, Pesquisa de Cultura, Ideias, Atualização Cadastral) dependem da tabela externa `"colaboradores-revalle"`. Para testá-los, crie uma versão fake:
+Os formulários que validam CPF (Sólides, Treinamento IA, Pesquisa de Cultura, Ideias, Atualização Cadastral) leem a base de colaboradores. **Sem `SOLIDES_TOKEN`** (nuvem/dev) nada é sincronizado e a fonte cai para a tabela legada; para testar, crie uma versão fake dela (ou insira linhas direto em `colaboradores_solides` e grave `ultimo_sucesso` em `solides_sync_status`):
 
 ```sql
 CREATE TABLE "colaboradores-revalle" (cpf text, nome text, cargo text, setor text, unidade text, status text);
@@ -88,6 +88,15 @@ Dockerfile, .dockerignore
 | Atualização Cadastral (e-mail profissional, celular corporativo opcional, superior direto) | `/atualizacao-cadastral` (`/dados-colaborador`) | `atualizacao_cadastral` (1 registro por CPF; reenviar atualiza. CPF precisa estar ativo em `"colaboradores-revalle"`) |
 | Usuários do painel | — | `dashboard_usuarios` (perfis `admin` e `mkt_cultura`) |
 
+## Base de colaboradores (fonte: Sólides)
+
+- **Fonte atual:** tabela local `colaboradores_solides` (`cpf` PK, `solides_id`, `nome_completo`, `cargo`, `setor`, `unidade`, `status` `ativo|inativo`, `data_demissao`, `atualizado_em`), mantida por `solides.js` a partir da API do Sólides. Só esses campos são guardados (LGPD). Os nomes de coluna batem com o que `getColaboradorTableSchema`/`mapColaboradorRow` já reconhecem, então nenhum módulo mudou. Estado da última sincronização em `solides_sync_status` (1 linha: tentativa, sucesso, total, ativos, desativados, erro curto sem token/CPF).
+- **Escolha da fonte** (`getColaboradoresTableName`, `db.js`): com `COLABORADORES_FONTE` diferente de `legado` (padrão `solides`), `ultimo_sucesso` não nulo e a tabela com linhas → `colaboradores_solides`. Senão mantém a detecção antiga da tabela `"colaboradores-revalle"` (com aviso no log). A tabela antiga não é tocada. `resetColaboradoresCache()` zera o cache e roda após cada sincronização bem-sucedida.
+- **Transição / rollback:** para voltar à base antiga sem deploy de código, defina `COLABORADORES_FONTE=legado` e reinicie.
+- **Sincronização** (`solides.js`): `GET {SOLIDES_BASE_URL}/colaboradores?status=todos&page=N&page_size=100` com `Authorization: Token token=<SOLIDES_TOKEN>`; só página vazia encerra a leitura; lê tudo antes de gravar (transação com upsert por CPF; falha no meio = nada muda); quem estava ativo e sumiu vira `inativo`; **trava**: desativar >5 pessoas e >20% das ativas não desativa ninguém e registra "desativacao em massa suspeita". Uma sincronização por vez. Agenda: no boot se passou de 24 h, e a cada 30 min dentro de 03:00–04:59 (America/Sao_Paulo) se o último sucesso não for de hoje. Sem `SOLIDES_TOKEN` não agenda nada (aviso único no log). Uma sincronização completa leva cerca de 1 min (~24 páginas).
+- **Painel (só admin):** bloco "Base de colaboradores (Solides)" no topo da aba Usuários (`views/dashboard.html`, `public/solides-sync.js`) com último sucesso, total, ativos, último erro, fonte em uso e botão "Sincronizar agora". API: `GET/POST /api/dashboard/solides-sync` (`solides-rotas.js`); o POST roda em segundo plano e responde 202.
+- **Variáveis:** `SOLIDES_TOKEN` (token da API; nunca commitar), `SOLIDES_BASE_URL` (padrão `https://app.solides.com/pt-BR/api/v1`), `COLABORADORES_FONTE` (`solides` padrão | `legado`).
+
 ## Convenções
 
 - Idioma: código, comentários, mensagens e commits em **português sem acentos** na maior parte (alguns arquivos têm acentos; siga o arquivo).
@@ -118,13 +127,15 @@ Nomes em `.env.example`. `.env` é ignorado pelo git — nunca commitar.
 | `ANTI_BOT_SECRET` | não | Assina tokens anti-bot (default: aleatório a cada boot) | ✅ |
 | `PESQUISA_CULTURA_ENCERRADA` | não | **Default = encerrada** (`!== 'false'`). Use `false` para reabrir a pesquisa | ✅ |
 | `PESQUISA_NPS_TI_ENCERRADA` | não | **Default = aberta**. Use `true` para encerrar a Pesquisa de NPS do TI | ✅ |
+| `SOLIDES_TOKEN`, `SOLIDES_BASE_URL`, `COLABORADORES_FONTE` | `SOLIDES_TOKEN` p/ sincronizar | Ver seção "Base de colaboradores" | ⚠️ só com token real; sem ele a fonte cai para a legada |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | não | SMTP cPanel `mail.revalle.com.br:465`. Sem `SMTP_PASS` só loga | ⚠️ não usar credenciais reais na nuvem; deixe `SMTP_PASS` vazio |
 | `SMTP_TO`, `SMTP_TO_CONTRATOS` | não | Destinatários (firewall / contratos) | ✅ |
 
 ## Serviços externos e o que NÃO funciona na nuvem
 
 - ❌ **Postgres de produção** (container `agente_revalle_postgres` na VPS/EasyPanel, rede interna). Sem acesso remoto → sem dados reais.
-- ❌ **Tabela `"colaboradores-revalle"`** — base de colaboradores alimentada por **outro sistema** (RH/Sólides) no mesmo banco; o app só lê e detecta colunas dinamicamente (`db.js` ~linha 730+). Na nuvem, use a tabela fake acima.
+- ⚠️ **Tabela legada `"colaboradores-revalle"`** — alimentada por outro sistema no mesmo banco; hoje é só fallback (`COLABORADORES_FONTE=legado` ou antes da 1ª sincronização). Na nuvem, use a tabela fake acima.
+- ❌ **API do Sólides** — exige `SOLIDES_TOKEN` real; os testes usam fetch falso.
 - ⚠️ **SMTP cPanel** (`mail.revalle.com.br`) — exige senha real e a porta 465 pode estar bloqueada no sandbox. Deixe desativado.
 - ❌ **EasyPanel / deploy** — o painel e os logs de produção só são acessíveis pelo navegador com login; o deploy acontece no push para `main` (confirme no EasyPanel se o auto-deploy está ligado antes de dar push direto).
 - ✅ CDNs (Google Fonts, jsDelivr/Chart.js) — só afetam o navegador.
