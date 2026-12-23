@@ -896,7 +896,8 @@ async function getColaboradoresTableName() {
       FROM information_schema.tables
       WHERE table_schema = 'public'
     `);
-    const matches = rows.map((r) => r.table_name);
+    // a tabela sincronizada do Solides nunca e a "legada"
+    const matches = rows.map((r) => r.table_name).filter((n) => n !== 'colaboradores_solides' && n !== 'solides_sync_status');
     console.log('[db] tabelas publicas encontradas no banco:', matches);
 
     const exactMatch = matches.find((m) =>

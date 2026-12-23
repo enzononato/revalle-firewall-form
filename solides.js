@@ -305,7 +305,7 @@ function createSolides(deps) {
     return t;
   }
 
-  return { sync, getStatus, start, tickMadrugada, precisaNoBoot };
+  return { sync, getStatus, start, tickMadrugada, precisaNoBoot, estaRodando: () => rodando };
 }
 
 module.exports = {
