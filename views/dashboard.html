@@ -1035,6 +1035,16 @@
 
       <!-- ─── VIEW: Usuários & Acessos (Admin) ─── -->
       <section class="view" id="view-usuarios">
+        <div class="card" id="solidesSyncBox" style="padding:16px 20px; margin-bottom:20px;">
+          <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+            <b style="font-size:14px;">Base de colaboradores (Solides)</b>
+            <span id="solidesSyncFonte" style="font-size:12px;"></span>
+            <div class="toolbar-spacer"></div>
+            <button class="btn" id="solidesSyncBtn" style="height:34px; padding:0 14px; border-radius:8px; border:1px solid #cbd5e1; background:#fff; cursor:pointer; font-weight:600;">Sincronizar agora</button>
+          </div>
+          <div id="solidesSyncInfo" style="margin-top:8px; font-size:13px; color:#475569;">Carregando…</div>
+        </div>
+
         <div class="toolbar" style="margin-bottom: 20px;">
           <div class="search">
             <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
@@ -1143,5 +1153,6 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="/pesquisa-nps-ti-perguntas.js"></script>
   <script src="/dashboard.js"></script>
+  <script src="/solides-sync.js"></script>
 </body>
 </html>
